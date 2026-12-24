@@ -1,0 +1,255 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Un regalo para vos</title>
+<style>
+html,body{margin:0;height:100%;background:#0c0714;color:#fbeedc;font-family:Georgia,serif;overflow:hidden}
+canvas{width:100%;height:100%;display:block;cursor:pointer}
+h1{position:fixed;top:5%;width:100%;margin:0;text-align:center;font-size:clamp(28px,8vw,64px);color:#ffd479;text-shadow:0 0 18px #ff7aa8;opacity:0;transition:opacity 1s;pointer-events:none}
+#hint{position:fixed;bottom:6%;width:100%;text-align:center;margin:0;pointer-events:none}
+button{font:16px Georgia,serif;padding:10px 22px;border:0;border-radius:24px;background:#ffd479;color:#2a1030;cursor:pointer}
+#ver{position:fixed;bottom:5%;left:50%;transform:translateX(-50%);display:none}
+#carta{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(84vw,420px);max-height:74vh;overflow:auto;box-sizing:border-box;padding:28px;background:#fbeedc;color:#3b1d33;font-size:19px;line-height:1.6;box-shadow:0 0 50px #ff7aa877;display:none}
+#texto{white-space:pre-wrap}
+.on{opacity:1!important}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<h1 id="titulo"></h1>
+<p id="hint">Preparando tu regalo…</p>
+<button id="ver">Leer tu carta</button>
+<div id="carta"><p id="texto"></p><button id="cerrar">Cerrar carta</button></div>
+
+<script type="text/python" id="py">
+import numpy as np
+rng = np.random.default_rng(7)
+
+# Colores (índices): 0-2 caja, 3-5 cinta, 6-8 rosa roja, 9-11 rosa rosada,
+# 12-14 rosa crema, 15-17 hojas, 18 brillo
+def face(n, axis, val, sx, sy, sz):
+    p = rng.uniform(-1, 1, (n, 3)) * [sx, sy, sz]
+    p[:, axis] = val
+    return p
+
+def paint(p, shade):
+    ribbon = (np.abs(p[:, 0]) < .18) | (np.abs(p[:, 2]) < .18)
+    return np.where(ribbon, 3, 0) + shade
+
+def block(sx, sy, n):
+    parts = [(face(n, 0, sx, sx, sy, sx), 0), (face(n, 0, -sx, sx, sy, sx), 0),
+             (face(n, 2, sx, sx, sy, sx), 1), (face(n, 2, -sx, sx, sy, sx), 1),
+             (face(n, 1, sy, sx, sy, sx), 2)]
+    p = np.vstack([a for a, _ in parts])
+    s = np.concatenate([np.full(n, b) for _, b in parts])
+    return p, paint(p, s)
+
+box, box_c = block(1.0, .75, 1300)
+box = box + [0, -1.0, 0]
+lid, lid_c = block(1.1, .18, 700)
+t = rng.uniform(0, 2*np.pi, 900)
+r = np.sin(2*t) * .7
+bow = np.c_[r*np.cos(t), .2 + np.abs(r)*.6, r*np.sin(t)*.45] + rng.normal(0, .03, (900, 3))
+lid = np.vstack([lid, bow])
+lid_c = np.concatenate([lid_c, np.full(900, 4)])
+
+def rose(base):
+    pts, col = [], []
+    # capas de adentro hacia afuera: (pétalos, radio, alto, ancho en radianes)
+    capas = [(3, .10, .34, 1.3), (4, .19, .31, 1.0), (5, .30, .24, .80), (6, .43, .13, .66)]
+    for l, (cuantos, radio, alto, ancho) in enumerate(capas):
+        for k in range(cuantos):
+            centro = 2*np.pi*k/cuantos + l*.9
+            u = rng.random(220) ** .7            # de la base a la punta
+            v = rng.uniform(-1, 1, 220)          # de un lado al otro
+            u *= 1 - .18*v**2                    # punta redondeada
+            a = centro + v*ancho*np.sin(np.pi*(.15 + .6*u))
+            rad = radio*np.sin(u*np.pi/2) * (1 + .12*v**2) + .02
+            if l == 3:
+                rad += .06*u**4                  # borde volcado hacia afuera
+            y = alto*u**1.6 - .1 - (.07*u**5 if l == 3 else 0)
+            tono = np.where(u < .5, 0, 1)
+            tono[(u > .76) | (np.abs(v) > .9)] = 2
+            if np.cos(centro - .8) < -.5:        # pétalos en sombra
+                tono = np.maximum(tono - 1, 0)
+            pts.append(np.c_[rad*np.cos(a), y, rad*np.sin(a)])
+            col.append(base + tono)
+    return np.vstack(pts), np.concatenate(col)
+
+spots = [(0, 1.15, 0)]
+spots += [(.75*np.cos(k), .8, .75*np.sin(k)) for k in np.linspace(0, 2*np.pi, 7)[:-1]]
+spots += [(1.3*np.cos(k), .25, 1.3*np.sin(k)) for k in np.linspace(.3, 2*np.pi+.3, 10)[:-1]]
+roses = []
+for i, s in enumerate(spots):
+    p, c = rose([6, 9, 12][i % 3])
+    s = np.array(s, float)
+    d = s - [0, -.6, 0]
+    d /= np.linalg.norm(d)
+    side = np.cross(d, [0, 0, 1])
+    side /= np.linalg.norm(side)
+    basis = np.c_[side, d, np.cross(side, d)]
+    roses.append((s, p @ basis.T, c))
+leaves = rng.normal(0, 1, (1800, 3))
+leaves /= np.linalg.norm(leaves, axis=1)[:, None]
+leaves = leaves * [1.35, .8, 1.35]
+leaves[:, 1] = np.abs(leaves[:, 1])
+leaf_c = 15 + rng.integers(0, 3, 1800)
+
+conf_v = rng.normal(0, 1, (500, 3)) * [1.5, 1, 1.5] + [0, 3, 0]
+conf_c = rng.choice([4, 7, 10, 13, 18], 500)
+stars = rng.random((90, 2))
+
+def ease(x):
+    x = min(max(x, 0), 1)
+    return 1 - (1 - x)**3
+
+def frame(cols, rows, t, o):
+    """t: segundos totales; o: segundos desde que se abrió (-1 = cerrado)"""
+    pts, col = [box], [box_c]
+    if o < 0:
+        hop = abs(np.sin(t*3)) * .12 if t % 3 < 1 else 0
+        pts = [box + [0, hop, 0], lid + [0, -.15 + hop, 0]]
+        col = [box_c, lid_c]
+    else:
+        if o < 1.6:
+            pts.append(lid + [2.5*o, -.15 + 5*o - 2*o*o, 0])
+            col.append(lid_c)
+        g = ease(o / 2)
+        pts.append(leaves*g + [0, -.35, 0])
+        col.append(leaf_c)
+        for i, (s, p, c) in enumerate(roses):
+            k = ease((o - .5 - i*.14) / 1.5)
+            if k > 0:
+                pos = np.array([0, -.6, 0]) + (s - [0, -.6, 0])*k
+                pts.append(p*k + pos)
+                col.append(c)
+        conf = conf_v*o + [0, -.3, 0]
+        conf[:, 1] -= 1.3*o*o
+        conf[:, 0] += np.sin(t*4 + conf_c)*.1
+        pts.append(conf)
+        col.append(conf_c)
+
+    p = np.vstack(pts)
+    c = np.concatenate(col)
+    a, tilt = t*.6, .42
+    x = p[:, 0]*np.cos(a) - p[:, 2]*np.sin(a)
+    z = p[:, 0]*np.sin(a) + p[:, 2]*np.cos(a)
+    y = p[:, 1]*np.cos(tilt) - z*np.sin(tilt)
+    z = p[:, 1]*np.sin(tilt) + z*np.cos(tilt)
+    persp = 8 / (8 - z)
+    scale = min(cols / 4.2, rows*1.6 / 5.2)
+    px = (cols/2 + x*persp*scale).astype(int)
+    py = (rows*.55 - y*persp*scale/1.6).astype(int)
+
+    grid = np.zeros((rows, cols, 2), np.uint8)
+    for sx, sy in stars:
+        grid[int(sy*(rows-1)), int(sx*(cols-1))] = (1 + int(t*2 + sx*9) % 2, 18)
+    order = np.argsort(z)
+    order = order[(px[order] >= 0) & (px[order] < cols) & (py[order] >= 0) & (py[order] < rows)]
+    ch = 3 + ((z[order] + 2) * 1.6).astype(int).clip(0, 5)
+    grid[py[order], px[order], 0] = ch
+    grid[py[order], px[order], 1] = c[order]
+    return grid.tobytes()
+</script>
+
+<script src="https://cdn.jsdelivr.net/pyodide/v0.26.4/full/pyodide.js"></script>
+<script>
+// ====== PERSONALIZÁ ACÁ ======
+const NOMBRE = "Nombre";
+const MENSAJE = `Querida/o ${NOMBRE}:
+
+Hoy es tu día y quería regalarte flores que no se marchitan.
+
+Que este año te traiga muchas alegrías, abrazos y sueños cumplidos.
+
+Con todo mi cariño ❤`;
+// =============================
+
+const GLIFOS = " .+:;=*#@";
+const COLORES = ["#7b2d8e","#9b3fae","#c05fd0","#d99a2b","#ffc94a","#ffe39a",
+  "#a80f2f","#e0203f","#ff5a6e","#e0558a","#ff82ad","#ffb3cd",
+  "#d9b98c","#f5dcb4","#fff3dc","#1f6b45","#2f9460","#55bd80","#ffffff"];
+const $ = id => document.getElementById(id);
+const canvas = $("c"), ctx = canvas.getContext("2d");
+let cols, rows, cw, ch, frame, abierto = null, escritura;
+
+function medir(){
+  const d = devicePixelRatio || 1;
+  canvas.width = innerWidth*d; canvas.height = innerHeight*d;
+  ctx.setTransform(d,0,0,d,0,0);
+  cw = Math.max(5, Math.min(8, innerWidth/80)); ch = cw*1.6;
+  cols = Math.floor(innerWidth/cw); rows = Math.floor(innerHeight/ch);
+  ctx.font = `bold ${ch}px monospace`; ctx.textBaseline = "top";
+}
+
+function dibujar(ms){
+  const t = ms/1000;
+  const r = frame(cols, rows, t, abierto === null ? -1 : t - abierto);
+  const g = r.toJs(); r.destroy();
+  ctx.clearRect(0,0,innerWidth,innerHeight);
+  for(let i=0;i<cols*rows;i++){
+    if(!g[2*i]) continue;
+    ctx.fillStyle = COLORES[g[2*i+1]];
+    ctx.fillText(GLIFOS[g[2*i]], (i%cols)*cw, Math.floor(i/cols)*ch);
+  }
+  requestAnimationFrame(dibujar);
+}
+
+function musica(){
+  const a = new (window.AudioContext || window.webkitAudioContext)();
+  const notas = [[392,.75],[392,.25],[440,1],[392,1],[523,1],[494,2],[392,.75],[392,.25],[440,1],[392,1],[587,1],[523,2],
+    [392,.75],[392,.25],[784,1],[659,1],[523,1],[494,1],[440,2],[698,.75],[698,.25],[659,1],[523,1],[587,1],[523,2]];
+  let t = a.currentTime + .3;
+  for(const [f,d] of notas){
+    const o = a.createOscillator(), v = a.createGain(), s = d*.45;
+    o.type = "triangle"; o.frequency.value = f;
+    v.gain.setValueAtTime(.15,t); v.gain.exponentialRampToValueAtTime(.001,t+s);
+    o.connect(v).connect(a.destination); o.start(t); o.stop(t+s); t += s;
+  }
+}
+
+function abrirCarta(){
+  $("carta").style.display = "block"; $("ver").style.display = "none";
+  $("titulo").classList.remove("on");
+  clearInterval(escritura);
+  let n = 0;
+  escritura = setInterval(() => {
+    $("texto").textContent = MENSAJE.slice(0, ++n);
+    if(n >= MENSAJE.length) clearInterval(escritura);
+  }, 40);
+}
+$("ver").onclick = abrirCarta;
+$("cerrar").onclick = () => {
+  $("carta").style.display = "none"; $("ver").style.display = "block";
+  $("titulo").classList.add("on");
+};
+
+canvas.onclick = () => {
+  if(!frame || abierto !== null) return;
+  abierto = performance.now()/1000;
+  $("hint").textContent = "";
+  musica();
+  $("titulo").textContent = `¡Feliz cumpleaños, ${NOMBRE}!`;
+  setTimeout(() => $("titulo").classList.add("on"), 1800);
+  setTimeout(() => $("ver").style.display = "block", 4500);
+};
+
+(async () => {
+  try{
+    const py = await loadPyodide();
+    await py.loadPackage("numpy");
+    py.runPython($("py").textContent);
+    frame = py.globals.get("frame");
+    medir(); onresize = medir;
+    $("hint").textContent = "Tocá el regalo para abrirlo";
+    requestAnimationFrame(dibujar);
+  }catch(e){
+    console.error(e);
+    $("hint").textContent = "No se pudo cargar el regalo. Revisá la conexión y recargá la página.";
+  }
+})();
+</script>
+</body>
+</html>
