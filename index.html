@@ -205,7 +205,7 @@ function musica(){
   for(const [f,d] of notas){
     const o = a.createOscillator(), v = a.createGain(), s = d*.45;
     o.type = "triangle"; o.frequency.value = f;
-    v.gain.setValueAtTime(.35,t); v.gain.exponentialRampToValueAtTime(.001,t+s);
+    v.gain.setValueAtTime(.5,t); v.gain.exponentialRampToValueAtTime(.001,t+s);
     o.connect(v).connect(a.destination); o.start(t); o.stop(t+s); t += s;
   }
 }
